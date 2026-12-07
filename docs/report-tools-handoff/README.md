@@ -3,7 +3,7 @@
 한 줄 요약: Windows PC의 Orca(터미널 앱) 안에서 쓰는 Claude Code에 보고서 도구 3묶음(report-harness 전부, slop-rewrite, exa 웹 검색)을 **user 전역 범위**로 설치하고, 같은 이름으로 이미 설치된 것은 user 전역으로 맞추는 절차서입니다. 작성일 2026-12-07.
 
 - 독자: 대상 PC의 Claude Code 세션(주 독자)과 그 옆의 사용자. 대상은 Windows 10/11 + Orca + Claude Code(설치·로그인 완료)로 가정합니다.
-- 이 문서는 report-harness 저장소(GitHub)에 있습니다. 대상 PC에서는 GitHub에서 읽거나, 2단계 clone 뒤 `$DOC`에서 읽습니다. git에 안 올라가는 `.env.local`만 사용자가 따로 옮깁니다.
+- **시작하는 법**: 사용자가 대상 PC의 다운로드 폴더에 `report-tools-handoff-<날짜>.zip`(이 문서 묶음 + `.env.local`)을 둡니다. 에이전트는 이 zip을 `$env:TEMP\report-tools\bundle`에 풀어 이 README를 읽고 시작합니다. 설치 위치는 `$HOME\workspace\report-harness`(2단계에서 GitHub clone)이고, zip의 `.env.local`은 3단계가 `$DOC`(= `$HOME\workspace\report-harness\docs\report-tools-handoff`)로 복사합니다. 2단계 뒤로는 `$DOC\README.md`를 읽습니다(같은 문서가 GitHub report-harness 저장소에도 있음).
 - 문서 묶음(저장소 안 `docs/report-tools-handoff/`): `README.md`, `files/exa`(CLI), `files/exa-search/SKILL.md`(스킬), `.env.example` — 모두 git에 올라갑니다. `.env.local`은 올라가지 않습니다.
 - cross-verify 스킬은 스킬 10개에 함께 들어가지만 패널 CLI(codex·agy)는 이 문서 범위 밖입니다 — 대상 PC에 없으면 그 스킬만 쓰지 않습니다.
 - Orca 동작은 macOS Orca 1.4.291에서 관찰한 것입니다. Windows에서 다르면 **확인하며 진행 — 다르면 사용자에게 묻기**로 합니다(이 문서에서 「확인하며 진행」 표시가 붙은 곳 모두).
@@ -117,7 +117,7 @@ $kv = @{}; Get-Content -Encoding UTF8 "$DOC\.env.local" | ForEach-Object { if ($
 | CONTEXT7_API_KEY | 선택(없어도 동작, 한도 낮음) | context7 MCP 등록 때 `-e`로 user 설정에 들어감 | https://context7.com/dashboard |
 | REPORTS_DIR · STATE_DIR · KNOWLEDGE_VAULT | 선택 | `$HOME\.claude\report-harness.json`의 `reports_dir` · `state_dir` · `knowledge_vault`로 병합(빈 값은 건드리지 않음). `~`를 써도 하네스가 Windows 홈(`$env:USERPROFILE`)으로 펼칩니다 | - |
 
-마련하는 법: 기준 PC에서 채워 둔 `.env.local`을 **사용자가 USB 같은 직접 경로로** 옮겨 `$DOC\.env.local`에 둡니다(메일·메신저·git 금지). 없으면 3단계에서 `.env.example`을 복사해 만든 뒤 6단계에서 채웁니다.
+마련하는 법: 기준 PC에서 채워 둔 `.env.local`이 다운로드 폴더의 zip에 들어 있고, 3단계가 `$DOC\.env.local`로 복사합니다. zip은 **사용자가 USB 같은 직접 경로로** 옮깁니다(메일·메신저·git 금지). zip이 없으면 3단계에서 `.env.example`을 복사해 만든 뒤 6단계에서 채웁니다.
 
 에이전트 규칙: `.env.local`을 `Get-Content`로 화면에 출력·인용하지 않습니다. 3절의 `$kv` 읽기 줄로만 읽고, 참/거짓만 출력합니다.
 
@@ -167,7 +167,7 @@ $kv = @{}; Get-Content -Encoding UTF8 "$DOC\.env.local" | ForEach-Object { if ($
 
 ## 8. 실행 순서 요약
 
-1. 사전 점검(python3 처리 포함) → 2. report-harness clone + DOC → 3. .env.local 놓기 → 4. 기존 설치 점검(보고·확인만) → 5. 스킬 10개 → 6. .env.local 채우기 → 7. MCP + 조정 → 8. 플러그인 + 조정 → 9. slop-rewrite → 10. exa → 11. report-harness.json 병합 → 12. Orca 프로필 반영 → 13. (선택) 행동 지침 CLAUDE.md → 14. 재시작 뒤 최종 확인 → 15. 보고(26절 형식).
+1. 사전 점검(python3 처리 포함) → 2. report-harness clone + DOC → 3. .env.local 놓기(다운로드 zip → `$DOC`) → 4. 기존 설치 점검(보고·확인만) → 5. 스킬 10개 → 6. .env.local 채우기 → 7. MCP + 조정 → 8. 플러그인 + 조정 → 9. slop-rewrite → 10. exa → 11. report-harness.json 병합 → 12. Orca 프로필 반영 → 13. (선택) 행동 지침 CLAUDE.md → 14. 재시작 뒤 최종 확인 → 15. 보고(26절 형식).
 
 ## 9. 1단계 사전 점검
 
@@ -216,7 +216,10 @@ python3 --version && command -v python3
 $WS = "$env:USERPROFILE\workspace"
 New-Item -ItemType Directory -Force $WS | Out-Null
 if (Test-Path "$WS\report-harness\.git") { git -C "$WS\report-harness" pull }
-else { git clone -c core.autocrlf=false https://github.com/bcchung81/report-harness "$WS\report-harness" }
+else {
+  if (Test-Path "$WS\report-harness") { $old = "$WS\report-harness.bak-$(Get-Date -Format yyyyMMdd-HHmm)"; Move-Item "$WS\report-harness" $old; "git이 아닌 기존 폴더를 백업으로 옮김: $old" }
+  git clone -c core.autocrlf=false https://github.com/bcchung81/report-harness "$WS\report-harness"
+}
 $DOC = "$WS\report-harness\docs\report-tools-handoff"
 Get-ChildItem -Force $DOC | Select-Object Name
 git -C "$WS\report-harness" log -1 --oneline
@@ -224,18 +227,39 @@ git -C "$WS\report-harness" log -1 --oneline
 
 → 확인: 목록에 `README.md` `.env.example` `files`가 보임(`.env.local`은 아직 없을 수 있음). 이후 블록은 첫 줄에서 `$DOC`를 다시 정합니다.
 
-## 11. 3단계 .env.local 놓기
+## 11. 3단계 .env.local 놓기(다운로드 zip에서 복사)
 
 ```powershell
 $DOC = "$env:USERPROFILE\workspace\report-harness\docs\report-tools-handoff"
-$f = "$DOC\.env.local"
-if (Test-Path $f) { '있음 — 채워졌는지만 봄' } else { Copy-Item "$DOC\.env.example" $f; '새로 만듦 — 6단계에서 채움' }
-icacls $f /inheritance:r /grant:r "$($env:USERNAME):(R,W)" | Out-Null
+$f   = "$DOC\.env.local"
+$acl = "$($env:USERNAME):(R,W)"
+# 다운로드 폴더 — OneDrive 등으로 옮겨졌을 수 있어 셸에서 실제 위치를 받음
+$dl = try { (New-Object -ComObject Shell.Application).Namespace('shell:Downloads').Self.Path } catch { $null }
+if (-not $dl) { $dl = "$env:USERPROFILE\Downloads" }
+$zip = Get-ChildItem -LiteralPath $dl -Filter 'report-tools-handoff-*.zip' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+if ($zip) {
+  $tmp = "$env:TEMP\report-tools\bundle"
+  if (Test-Path $tmp) { Remove-Item $tmp -Recurse -Force }
+  Expand-Archive -LiteralPath $zip.FullName -DestinationPath $tmp -Force
+  $src = Get-ChildItem $tmp -Recurse -Force -File | Where-Object { $_.Name -eq '.env.local' -and $_.FullName -notmatch '__MACOSX' } | Select-Object -First 1
+  if (-not $src) { Remove-Item $tmp -Recurse -Force; throw "zip($($zip.Name))에 .env.local이 없음 — 사용자에게 알리고 멈춤" }
+  $readme = Get-ChildItem $tmp -Recurse -File | Where-Object { $_.Name -eq 'README.md' -and $_.FullName -notmatch '__MACOSX' } | Select-Object -First 1
+  if ($readme -and (Get-FileHash $readme.FullName).Hash -ne (Get-FileHash "$DOC\README.md").Hash) { 'zip의 README가 저장소 README와 다름 — 저장소(clone한) 쪽을 따르고 사용자에게 알림' }
+  if (Test-Path $f) { $bak = "{0}.bak-{1}" -f $f, (Get-Date -Format 'yyyyMMdd-HHmm'); Copy-Item $f $bak; icacls $bak /inheritance:r /grant:r $acl | Out-Null; "기존 .env.local 백업: $bak" }
+  Copy-Item -LiteralPath $src.FullName -Destination $f -Force
+  Unblock-File -LiteralPath $f
+  Remove-Item $tmp -Recurse -Force          # 키가 든 임시 사본을 남기지 않음
+  ".env.local 복사: {0} → {1}" -f $zip.Name, $f
+} elseif (Test-Path $f) { 'zip 없음 — 이미 있는 .env.local을 씀' }
+else { Copy-Item "$DOC\.env.example" $f; 'zip 없음 — .env.example로 새로 만듦(6단계에서 채움)' }
+icacls $f /inheritance:r /grant:r $acl | Out-Null
 $kv = @{}; Get-Content -Encoding UTF8 $f | ForEach-Object { if ($_ -match '^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$') { $kv[$matches[1]] = $matches[2].Trim('"',"'") } }
 foreach ($k in 'EXA_API_KEY', 'LAW_OC', 'CONTEXT7_API_KEY', 'REPORTS_DIR', 'STATE_DIR', 'KNOWLEDGE_VAULT') { "{0}: {1}" -f $k, [bool]$kv[$k] }
 ```
 
-- 이미 있으면(기준 PC에서 옮겨 옴) 줄별 참/거짓만 출력합니다. 값은 보지 않습니다.
+- 다운로드 폴더의 `report-tools-handoff-*.zip`(가장 최근 것)을 임시로 풀어 `.env.local`만 `$DOC`로 복사합니다. 있던 `.env.local`은 백업하고, 임시로 푼 폴더는 바로 지웁니다. macOS에서 만든 zip의 `__MACOSX` 폴더는 무시합니다.
+- 값은 보지 않고 줄별 참/거짓만 출력합니다.
+- 다운로드 폴더의 zip은 지우지 않습니다. 키가 들어 있으니 설치가 끝나면 지울지 사용자에게 묻습니다(보고의 「남은 일」).
 
 → 확인: `$DOC\.env.local`이 있고 `icacls $f` 결과에 본인 계정만 보임.
 
@@ -785,6 +809,7 @@ foreach ($d in ($targets | Select-Object -Unique)) {
 | .ps1 실행 때 한글이 깨지거나 문자열 오류 | `.ps1`을 BOM 있는 UTF-8로 저장합니다(3절). |
 | exa: command not found / `exa`를 인식할 수 없음 | PATH 반영은 Orca·Claude Code 재시작 뒤입니다. 사용자 PATH에 `$HOME\.local\bin`이 있는지 `[Environment]::GetEnvironmentVariable('Path','User')`로 봅니다. |
 | exa 401 / 402 / 429 | 401 키 문제, 402 크레딧 부족, 429 한도. |
+| 다운로드 zip을 못 찾음 / zip에 .env.local 없음 | zip 이름이 `report-tools-handoff-*.zip`인지, 다운로드 폴더가 OneDrive 등으로 옮겨졌는지 확인합니다. macOS Finder 압축에는 `.env.local`이 들어가고 `__MACOSX` 폴더가 함께 생기며 무시해도 됩니다. |
 | .env.local 값이 비어 읽힘 | 줄 형식 `이름=값`(앞뒤 공백·따옴표 없이)을 확인합니다. |
 | 스킬이 안 보임 | 재시작했는지, 폴더에 `SKILL.md`가 있는지, Orca 프로필의 skills가 `$HOME\.claude\skills` 링크인지 확인합니다. |
 | 한 프로필에서만 MCP가 없음 | MCP는 프로필끼리 동기화되지 않습니다. 12단계 (4)·(5)를 다시 실행합니다. |
@@ -817,7 +842,7 @@ git -C "$env:USERPROFILE\workspace\slop-rewrite" pull       # 진입 스킬은 �
 
 | 항목 | 결과(설치됨/이미 있음/조정함/건너뜀/실패) | 비고(실패 이유·키 등록 여부 — 값 없이) |
 |---|---|---|
-| .env.local | 옮겨 옴/새로 채움 | 채운 키 이름만 |
+| .env.local | zip에서 복사함/새로 채움 | zip 이름, 채운 키 이름만 |
 | 기존 설치 조정 결과 | | 옮기거나 바꾼 것(이름·원래 범위 → user, 백업 파일 위치), 남겨 둔 것과 이유(project 범위·hold 등) |
 | Orca 프로필 반영 | | 프로필 수, 링크 여부, 프로필별 MCP·플러그인 결과 |
 | report-harness 스킬 10개 | | 설치 판(git log 한 줄) |
@@ -831,6 +856,6 @@ git -C "$env:USERPROFILE\workspace\slop-rewrite" pull       # 진입 스킬은 �
 | report-harness.json | | 경로, 바꾼 키 이름 |
 | 행동 지침 CLAUDE.md | 넣음/건너뜀/사용자가 안 함 | 대상 파일 |
 
-그 아래에 적을 것: 재시작 필요 여부, 사용자에게 남은 일(firecrawl 인증, 미입력 키, 앱 실행 별칭 끄기 등), 「확인하며 진행」 자리에서 문서와 달랐던 점.
+그 아래에 적을 것: 재시작 필요 여부, 사용자에게 남은 일(firecrawl 인증, 미입력 키, 앱 실행 별칭 끄기, 키가 든 다운로드 zip 삭제 여부 등), 「확인하며 진행」 자리에서 문서와 달랐던 점.
 
 마지막 줄: `STATUS: DONE` (실패가 있으면 `STATUS: DONE_WITH_FAILURES`)
