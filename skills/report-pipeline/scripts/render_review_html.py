@@ -35,7 +35,7 @@ from harness_config import history_paths, ASSETS_DIR           # noqa: E402  (�
 from postprocess_hwpx import (                                  # noqa: E402  (양식 실측값 단독 출처)
     TRANSITIONS, BLOCK_BOUNDARY_HEIGHT, HIERARCHY_SPACES, HIERARCHY_HANG,
     FORM_SIZES_PT, TITLE_BOX_SIZE_PT, TITLE_TEXT_WIDTH_HU, fit_title, SENDER_SIZE_PT, HIGHLIGHT_SHADE, PAGE_MARGINS,
-    LINE_FIT_KINDS, fit_line, word_lens, _weighted_len, MIN_RATIO, MIN_SPACING, transition_for, column_shares,
+    LINE_FIT_KINDS, fit_line, word_lens, _weighted_len, MIN_SPACING, transition_for, column_shares,
     md_fit_verdict, BODY_FIT, BODY_FIT_DEFAULT, A4_WIDTH_HU,
     HEADER_SPLIT, DITTO, LABEL_FILL, FIT_PAGE_SLACK, QUOTE_FACE, QUOTE_SIZE_PT, QUOTE_LINE_SPACING,
     QUOTE_FILL, QUOTE_BORDER, curly, _weighted_len, ROW_LINE_HU, ROW_PAD_HU, BANNER_ROW_HEIGHT,
@@ -50,6 +50,7 @@ EMBED_LIMIT = 1_500_000  # 그림 data URI 누적 상한(바이트) — 리뷰 �
 LINE_SPACING = 160       # 편집용지 줄간격 160% (R008 line_spacing)
 HU_PER_PT = 100
 # 계층 문단의 장평·자간 시작값(BODY_FIT)·A4 폭은 후처리 모듈이 단독 출처다 — 린트·리뷰·후처리가 같은 줄 판정(md_fit_verdict)을 쓴다.
+# 장평은 그 시작값 그대로(ㅇ 95·그 밖 100)이고 줄 맞춤은 자간만 조인다(R062 '26.11.16 정정).
 TEXT_WIDTH_PT = (A4_WIDTH_HU - int(PAGE_MARGINS["left"]) - int(PAGE_MARGINS["right"])) / HU_PER_PT
 
 SENDING = re.compile(r"^<\s*'?\d.*>$")
@@ -268,8 +269,9 @@ def render_table(rows, formula=False, align=None):
 def fit_style(kind, text):
     """계층 문단의 장평·자간 — 후처리 `apply_line_fit`(R062)과 같은 계산으로 2줄에 맞춘다.
 
-    (인라인 style, 넘침 여부, 장평 배율). 장평은 CSS에 없어 scaleX로 흉내 내고, 폭·내어쓰기는 배율만큼
-    늘려 되돌린다. 하한(자간 -10·장평 90)까지 조여도 넘치면 한글에서도 3줄이 되므로 표시한다."""
+    (인라인 style, 넘침 여부, 장평 배율). 장평은 문단 종류의 기본값 그대로(ㅇ 95·그 밖 100 — 줄 맞춤에 쓰지 않는다)
+    이며 CSS에 없어 scaleX로 흉내 내고, 폭·내어쓰기는 배율만큼 늘려 되돌린다. 자간 하한(-10)까지 조여도 넘치면
+    한글에서도 3줄이 되므로 표시한다."""
     if kind not in LINE_FIT_KINDS:
         return "", False, 1.0
     plain = curly(BOLD.sub(r"\1", HIGHLIGHT.sub(r"\1", text)))
@@ -319,7 +321,7 @@ def render_block(b, prev):
     pstyle = f' style="{fit}"' if fit else ""
     if over:
         head = head.replace('class="blk ', 'class="blk over ', 1).replace(
-            '>', ' title="장평 90%·자간 -10까지 조여도 3줄 — 한글에서도 넘치므로 문구를 줄여야 합니다(R062)">', 1)
+            '>', ' title="자간 -10까지 조여도 3줄(장평은 고정) — 한글에서도 넘치므로 문구를 줄여야 합니다(R062)">', 1)
     if k == "dae":
         return f'{head}<p{pstyle}>{marker_html(k, "□", r)}{inline(b["text"])}</p></div>'
     if k in KIND_MARK:

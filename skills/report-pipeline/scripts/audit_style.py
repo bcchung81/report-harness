@@ -151,6 +151,27 @@ LAW_TITLE = re.compile(r"(?:(?<![방기해어문용화수필요비마편])법|�
 INLINE_SOURCE = re.compile(r"「[^」]+」.*'\d{2}.*\d+쪽")      # 문장 안에 자료명·연도·쪽이 모두 있으면 출처 줄로 본다
 HIER_LEAD = re.compile(r"^\s*(□|ㅇ|○|-)\s")
 
+# ── 보고 대상별 기술 세부 (report-craft §1 보고 대상별 서술 기준 — R079 '26.11.16 정정) ─────────────────
+# 격은 `00_context.md`의 `- 보고 대상 격:` 칸(게이트⓪ 2번)에서 읽는다 — 칸이 없으면(웹앱·옛 건) 검사하지 않는다.
+# 정규식으로 안전하게 잡히는 기술 세부만 본다. 구어·고유 이름·표와 서술의 선택은 오탐이 커서 기준표(판단)로 둔다.
+AUDIENCES = ("기관장", "본부장·부서장", "실무자")
+AUDIENCE_FIELD = re.compile(r"^\s*-\s*보고 대상 격\s*[:：]\s*(.*?)\s*$", re.M)
+PLACEHOLDER_VALUE = re.compile(r"^\{.*\}$|^…$|^\.\.\.$")       # 템플릿 자리표시자 `{기관장|…}`는 값이 아니다
+TECH_DETAIL = (    # (이름, 정규식, 경고하는 격) — 기관장은 버전 번호까지, 본부장·부서장은 핵심 사양으로 남길 수 있는 버전은 뺀다
+    ("URL", re.compile(r"https?://[^\s)>\]]+|(?<![\w.])www\.[^\s)>\]]+"), AUDIENCES[:2]),
+    ("메일 주소", re.compile(r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+"), AUDIENCES[:2]),
+    # 파일 경로 — 슬래시 둘 이상의 절대·홈·상대 경로, 윈도 경로, 설정·코드 확장자 파일. '건/월'·'TCP/IP'·'24/7'은 걸리지 않는다
+    ("파일 경로", re.compile(r"(?<![\w/.:])(?:~|\.{1,2})?/(?:[A-Za-z0-9_.\-]+/)+[A-Za-z0-9_.\-]*"
+                          r"|(?<![A-Za-z])[A-Za-z]:\\\S+"
+                          r"|(?<![\w.])[A-Za-z0-9_\-]+(?:/[A-Za-z0-9_.\-]+)*\.(?:py|sh|json|ya?ml|toml|ini|cfg|conf|log|md|sql|env|plist)"
+                          r"(?![A-Za-z0-9])"), AUDIENCES[:2]),
+    # cron — 칸 다섯 개(숫자·*·/·,·-) 중 '*'가 든 식, 또는 cron·크론이라는 말 자체
+    ("cron", re.compile(r"(?<![\w*/,\-])(?=(?:[\d*/,\-]+[ \t]+){0,4}[\d/,\-]*\*)(?:[\d*/,\-]+[ \t]+){4}[\d*/,\-]+(?![\w*/,\-])"
+                        r"|(?<![A-Za-z])cron(?:tab)?(?![A-Za-z])|크론", re.I), AUDIENCES[:2]),
+    # 버전 번호 — v가 붙은 꼴(v1.2·v0.7.6)과 '버전 1.2'. 맨 숫자 '26.11.16'은 날짜라 보지 않는다
+    ("버전 번호", re.compile(r"(?<![A-Za-z0-9])[vV]\d+(?:\.\d+){1,3}(?![\d.])|(?:버전|ver\.?)\s*\d+(?:\.\d+)+"), AUDIENCES[:1]),
+)
+
 
 def load_plain_words(path=STYLE_GUIDE):
     """style-guide §11 용어표·허용 약어 — ({쓰지 않을 말: 바꿀 말}, 허용 약어 집합). 파일이 없으면 빈 값."""
@@ -223,6 +244,49 @@ def skeleton(text):
         elif cur is not None and not cur["first"] and re.match(r"^(ㅇ|○)\s", s):
             cur["first"] = _strip_markup(s)
     return out
+
+
+def audience_of(value):
+    """`보고 대상 격` 칸 값 → AUDIENCES 중 하나. 비었거나 자리표시자·모르는 값이면 None.
+
+    여럿을 적었으면 높은 격 — 최종 결재자의 열을 따른다(report-craft §1). '원장'은 기관장으로 읽되 '위원장·부원장'은
+    아니다. check_craft(칸 검사)도 이 함수로 값을 확인한다 — 웹앱에도 실리는 이 모듈이 단독 출처다."""
+    v = re.sub(r"[*`]", "", value or "").strip()       # 띄어쓰기는 둔다 — '본부장 경유 원장'의 '원장'을 어절로 가린다
+    if not v or PLACEHOLDER_VALUE.match(v):
+        return None
+    if "기관장" in v or re.search(r"(?<![가-힣])원장", v):
+        return AUDIENCES[0]
+    if "본부장" in v or "부서장" in v:
+        return AUDIENCES[1]
+    if "실무" in v:
+        return AUDIENCES[2]
+    return None
+
+
+def read_audience(md_path):
+    """초안과 같은 폴더 `00_context.md`의 `보고 대상 격`(정정 줄을 덧붙였으면 마지막 값). 파일·칸이 없으면 None."""
+    try:
+        text = (pathlib.Path(md_path).resolve().parent / "00_context.md").read_text(encoding="utf-8")
+    except OSError:
+        return None
+    found = AUDIENCE_FIELD.findall(text)
+    return audience_of(found[-1]) if found else None
+
+
+def audit_audience(text, audience):
+    """보고 대상별 기술 세부 경고(`audience-tech-detail`) — 기관장·본부장·부서장 보고 본문(붙임 앞, 인용 블록 제외)의
+    URL·메일 주소·파일 경로·cron, 기관장은 버전 번호까지. 실무자·격 미상은 검사하지 않는다(report-craft §1)."""
+    kinds = [(name, rx) for name, rx, who in TECH_DETAIL if audience in who]
+    w = []
+    for i, line in enumerate(mask_fences(text).split("\n"), 1):
+        s = line.strip()
+        if ANNEX_BANNER.match(s):
+            break
+        hits = [f"{name} '{m.group(0)[:40]}'" for name, rx in kinds for m in [rx.search(s)] if m]
+        if hits:
+            w.append({"line": i, "rule": "audience-tech-detail",
+                      "text": f"{audience} 보고 본문에 {' · '.join(hits)} — 붙임으로 옮기거나 지운다(report-craft §1 보고 대상별 기준)"})
+    return w
 
 
 # ── R076: 절 서사 순위 — 앞 순위가 뒤 순위보다 뒤에 오면 역전 ──────────────
@@ -442,9 +506,17 @@ def audit_figures(md_path, text):
 
 if __name__ == "__main__":
     # exit 계약: 0 통과(경고만 있어도 0) / 1 철칙 위반 / 2 인자·파일 오류
-    args = [a for a in sys.argv[1:] if a != "--skeleton"]
+    argv, audience_arg = sys.argv[1:], None
+    if "--audience" in argv:            # 보고 대상 격 직접 지정 — 00_context.md 없이 초안만 감사할 때(report-craft §1)
+        k = argv.index("--audience")
+        audience_arg = argv[k + 1] if k + 1 < len(argv) else ""
+        del argv[k:k + 2]
+        if not audience_of(audience_arg):
+            print(f"error: --audience는 {' / '.join(AUDIENCES)} 중 하나 — 받은 값: {audience_arg!r}", file=sys.stderr)
+            sys.exit(2)
+    args = [a for a in argv if a != "--skeleton"]
     if len(args) != 1:
-        print("usage: audit_style.py <draft.md> [--skeleton]", file=sys.stderr)
+        print("usage: audit_style.py <draft.md> [--skeleton] [--audience 기관장|본부장·부서장|실무자]", file=sys.stderr)
         sys.exit(2)
     try:
         src = open(args[0], encoding="utf-8").read()
@@ -459,6 +531,7 @@ if __name__ == "__main__":
         warn += audit_figures(args[0], src)
     except Exception as e:                # 도식 명세 결함이 본문 감사 결과까지 삼키지 않게
         warn.append({"line": 0, "rule": "figure-audit-error", "text": f"도식 명세 감사 실패: {e}"[:120]})
+    warn += audit_audience(src, audience_of(audience_arg) if audience_arg else read_audience(args[0]))
     print(json.dumps({"violations": viol, "warnings": warn},
                      ensure_ascii=False, indent=1))
     sys.exit(1 if viol else 0)

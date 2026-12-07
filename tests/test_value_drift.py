@@ -134,11 +134,18 @@ def test_title_box_form_matches_profile():
 
 
 def test_line_fit_floors_match_rules():
-    """자간·장평 하한이 rules-seed.md 서술과 코드에서 같다 (R062)."""
+    """자간 하한·장평 고정이 프로파일·rules-seed.md 서술과 코드에서 같다 (R062 — '26.11.16 정정: 장평 조절 폐지)."""
     body = SEED.read_text(encoding="utf-8")
-    assert "자간 -10 미만·장평 90 미만은" in body, "R062 하한 서술이 사라졌다"
+    assert "자간 -10 미만은 쓰지 않는다" in body, "R062 자간 하한 서술이 사라졌다"
+    assert "장평은 문단 종류의 기본값(ㅇ 95·그 밖 100) 그대로" in body, "R062 장평 고정 서술이 사라졌다"
+    assert "장평 90 미만" not in body and "장평으로 90자" not in body, "폐지된 장평 하한(90)이 시드에 남아 있다"
+    profile = _profile_text()
+    assert "**자간만 조이며 하한은 -10**" in profile and "**ㅇ 95 · □·대시·※·＊ 100 · 제목 100**" in profile
     assert ph.MIN_SPACING == -10
-    assert ph.MIN_RATIO == 90
+    assert not hasattr(ph, "MIN_RATIO"), "장평 하한 상수가 되살아났다 — 줄 맞춤은 장평을 바꾸지 않는다"
+    # 프로파일이 적은 문단 종류별 장평 기본값 = 린트·리뷰가 출발하는 코드 값(제목은 fit_title이 100에서 출발)
+    assert ph.BODY_FIT == {"yo": (95, -8)} and ph.BODY_FIT_DEFAULT == (100, 0)
+    assert ph.fit_title("가" * 80, 400.0)[0] == 100
 
 
 @pytest.mark.skipif(not RULES.exists(), reason="운영 축적본 없음 — 시드 단독 환경(fresh clone·CI)")

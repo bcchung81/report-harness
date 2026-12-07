@@ -1513,7 +1513,8 @@ def apply_body_justify(header_root, section_roots):
 
 LINE_FIT_KINDS = ("dae", "yo", "dash", "cham", "star")
 MIN_SPACING = -10   # 자간 하한 (R062 — -10 미만 금지)
-MIN_RATIO = 90      # 장평 하한 (R062)
+# 장평은 줄 맞춤에 쓰지 않는다 — 문단 종류의 기본값(kordoc이 넣은 값: ㅇ 95·그 밖 100) 그대로 두고 자간만 조인다
+# ('26.11.16 사용자 지시 "장평 조절은 하지 말고 자간 조정만", R062 정정 — 종전 장평 하한 MIN_RATIO=90 폐지).
 # 맞춤 여유 — 추정 폭(한글 1·영숫자 0.5)은 가운뎃점·공백·양쪽 정렬을 다 담지 못해 경계(2.00줄)까지 채우면
 # 실제 글꼴에서 3줄이 된다('26.9.24 게이트② 지적 □2-ㅇ1-1 — 추정 1.96~2.00줄 대시 3건이 화면에서 3줄).
 # 맞출 때만 폭을 이만큼 좁혀 계산한다(쪽수 추정은 그대로).
@@ -1629,7 +1630,8 @@ def _charpr_metrics(header_root, cid):
 
 
 def ensure_charpr_fitted(header_root, base_id, ratio, spacing, cache):
-    """base charPr에서 장평·자간만 바꾼 복제본 id를 반환한다."""
+    """base charPr에서 장평·자간만 바꾼 복제본 id를 반환한다. ratio=None이면 장평은 원본 그대로 둔다
+    (본문 줄 맞춤 — R062: 장평 고정·자간만)."""
     key = (base_id, ratio, spacing)
     if key in cache:
         return cache[key]
@@ -1646,6 +1648,8 @@ def ensure_charpr_fitted(header_root, base_id, ratio, spacing, cache):
     new_id = str(max(int(cp.get("id")) for cp in charprops.findall(qn("hh", "charPr"))) + 1)
     new_cp.set("id", new_id)
     for tag, attr_val in (("ratio", ratio), ("spacing", spacing)):
+        if attr_val is None:
+            continue
         el = new_cp.find(qn("hh", tag))
         if el is None:
             el = ET.SubElement(new_cp, qn("hh", tag))
@@ -1687,9 +1691,10 @@ def word_lens(text):
 
 
 def fit_line(wl, avail, h, ratio0, sp0, max_lines=2, words=None):
-    """max_lines 안에 들게 하는 (장평, 자간) — 자간을 먼저 하한까지, 그다음 장평을 조인다(R062).
+    """max_lines 안에 들게 하는 (장평, 자간) — 장평은 ratio0 그대로 두고 자간만 하한(-10)까지 조인다(R062).
 
-    이미 들어가면 (ratio0, sp0), 하한까지 조여도 넘치면 None. 리뷰 HTML(render_review_html)도
+    이미 들어가면 (ratio0, sp0), 자간 하한까지 조여도 넘치면 None. 장평은 돌려주는 값에도 늘 ratio0이다
+    ('26.11.16 사용자 지시 — 종전에는 자간 다음 장평을 90까지 조였다). 리뷰 HTML(render_review_html)도
     같은 계산을 써 한글 산출물과 같은 줄 수로 보여 준다. 폭은 FIT_SLACK만큼 좁혀 여유를 둔다."""
     avail = avail * FIT_SLACK
     if lines_at(wl, avail, h, ratio0, sp0, words) <= max_lines:
@@ -1697,20 +1702,17 @@ def fit_line(wl, avail, h, ratio0, sp0, max_lines=2, words=None):
     for spacing in range(sp0, MIN_SPACING - 1, -1):
         if lines_at(wl, avail, h, ratio0, spacing, words) <= max_lines:
             return (ratio0, spacing)
-    for ratio in range(ratio0, MIN_RATIO - 1, -1):
-        if lines_at(wl, avail, h, ratio, MIN_SPACING, words) <= max_lines:
-            return (ratio, MIN_SPACING)
     return None
 
 
 def fit_verdict(wl, avail, h, ratio0, sp0, words=None, max_lines=2):
     """줄 맞춤 판정의 단일 출처 — 린트·리뷰 화면·후처리가 같은 답을 쓴다.
 
-    {장평, 자간, 줄 수, 맞춤 성공}. 못 맞추면 하한(장평 90·자간 -10)에서의 줄 수를 돌려준다. '26.10.7 기록 →
+    {장평, 자간, 줄 수, 맞춤 성공}. 못 맞추면 장평 그대로·자간 하한(-10)에서의 줄 수를 돌려준다. '26.10.7 기록 →
     '26.11.14 재발: 린트는 글자 수 90자, 리뷰 화면은 글자 폭 합(어절 무시), 후처리는 어절 단위로 따로 재서
     '린트 통과·화면 2줄·한글 3줄'이 함께 성립했다(astra 검토 A3·A10)."""
     chosen = fit_line(wl, avail, h, ratio0, sp0, max_lines, words)
-    ratio, spacing = chosen or (MIN_RATIO, MIN_SPACING)
+    ratio, spacing = chosen or (ratio0, min(sp0, MIN_SPACING))
     return {"ratio": ratio, "spacing": spacing, "fits": chosen is not None,
             "lines": lines_at(wl, avail * FIT_SLACK, h, ratio, spacing, words)}
 
@@ -1718,7 +1720,8 @@ def fit_verdict(wl, avail, h, ratio0, sp0, words=None, max_lines=2):
 # 마크다운 단계(린트·리뷰 화면)가 한글 산출물의 줄 맞춤을 미리 잴 때 쓰는 출발값 — kordoc 보고서 프리셋이
 # 계층 문단 본문 charPr에 넣는 값. '26.9.24 시험 변환 실측: □·-·※는 100/0 그대로 두고(26건 중 22건), ㅇ만 kordoc
 # 자체 조판으로 95~100/-11~0 사이로 조인다(r02 인도본·시험본 중앙값 95~97/-8). 후처리 apply_line_fit이 이 값에서
-# 출발해 2줄에 맞추므로 린트·리뷰도 같은 값에서 출발해야 줄 수가 같다.
+# 출발해 2줄에 맞추므로 린트·리뷰도 같은 값에서 출발해야 줄 수가 같다. 장평(앞 값)은 줄 맞춤 내내 이 값 그대로다
+# (R062 '26.11.16 정정 — 자간만 조인다). format-profile.kca.md §5와 test_value_drift가 대조한다.
 BODY_FIT = {"yo": (95, -8)}
 BODY_FIT_DEFAULT = (100, 0)
 A4_WIDTH_HU = 59528
@@ -1734,10 +1737,10 @@ def md_fit_verdict(kind, plain):
 
 
 def apply_line_fit(header_root, section_roots, max_lines=2):
-    """계층 서술 문단이 max_lines(기본 2줄)를 넘으면 자간·장평을 조여 맞춘다 (R062).
+    """계층 서술 문단이 max_lines(기본 2줄)를 넘으면 자간만 조여 맞춘다 (R062).
 
-    자간은 -10, 장평은 90이 하한이며 그래도 초과하는 문단은 overflow로 보고한다
-    (타이포로 못 줄이는 분량이므로 본문 텍스트를 줄여야 한다)."""
+    장평은 어느 run이든 원래 값 그대로 두고('26.11.16 사용자 지시 — 장평 조절 금지), 자간은 -10이 하한이다.
+    그래도 초과하는 문단은 overflow로 보고한다(타이포로 못 줄이는 분량이므로 본문 텍스트를 줄여야 한다)."""
     p_tag = qn("hp", "p")
     cache = {}
     fitted, overflow, scanned = [], [], 0
@@ -1769,22 +1772,23 @@ def apply_line_fit(header_root, section_roots, max_lines=2):
                 continue
             fits = chosen is not None
             if not fits:
+                floor = min(sp0, MIN_SPACING)
                 overflow.append({"text": text[:40], "chars": len(text),
-                                 "lines": lines_at(wl, avail * FIT_SLACK, h, MIN_RATIO, MIN_SPACING, words)})
-                # 못 맞춰도 하한까지는 조인다 — 종전에는 손대지 않고 넘겨 100/0 그대로 한글에서 3줄이 됐다
+                                 "lines": lines_at(wl, avail * FIT_SLACK, h, ratio0, floor, words)})
+                # 못 맞춰도 자간 하한까지는 조인다 — 종전에는 손대지 않고 넘겨 100/0 그대로 한글에서 3줄이 됐다
                 # ('26.11.14 인도본: 넘침 2건이 압축 없이 나감). 줄 수는 그만큼 줄거나 같고 늘지 않는다.
-                chosen = (MIN_RATIO, MIN_SPACING)          # 이미 하한인 run은 아래에서 그대로 둔다(재실행 무변경)
-            # 모든 글자 run과 본문 사이 요소 run(nbSpace 등)을 조이되, 이미 더 조인 run은 그대로 둔다
+                chosen = (ratio0, floor)                   # 이미 하한인 run은 아래에서 그대로 둔다(재실행 무변경)
+            # 모든 글자 run과 본문 사이 요소 run(nbSpace 등)의 자간을 조이되, 이미 더 조인 run은 그대로 둔다.
+            # 장평은 run마다 원래 값 그대로(ratio=None) — 볼드 리드·괄호 run도 장평을 본문에 맞춰 줄이지 않는다.
             for run in [r for r, _ in runs] + _element_runs(child):
                 cid = run.get("charPrIDRef")
-                _, r0, s0 = _charpr_metrics(header_root, cid)
-                target = (min(r0, chosen[0]), min(s0, chosen[1]))
-                if target != (r0, s0):
-                    run.set("charPrIDRef", ensure_charpr_fitted(header_root, cid, target[0], target[1], cache))
+                s0 = _charpr_metrics(header_root, cid)[2]
+                if chosen[1] < s0:
+                    run.set("charPrIDRef", ensure_charpr_fitted(header_root, cid, None, chosen[1], cache))
             if fits:
                 fitted.append({"text": text[:30], "ratio": chosen[0], "spacing": chosen[1]})
     return {"scanned": scanned, "fitted": len(fitted), "overflow": len(overflow),
-            "overflow_detail": overflow[:10], "min_spacing": MIN_SPACING, "min_ratio": MIN_RATIO}
+            "overflow_detail": overflow[:10], "min_spacing": MIN_SPACING}
 
 
 def estimate_layout(header_root, section_roots):
@@ -3274,7 +3278,8 @@ def apply_form_sizes(header_root, section_roots):
 def apply_title_fit(header_root, section_roots):
     """제목 한 줄 맞춤 — 제목 박스 폭이 다 정해진 **뒤**(본문 폭 맞춤 fit_page_width 다음) 돈다. 그 앞에서는
     kordoc 원래 폭 48757로 재서 덜 조였고 재실행마다 값이 달랐다('26.9.24 시험 변환). kordoc이 생성 크기(25pt)로 조여 둔 장평·자간(87·-5)은 버리고
-    새 크기에서 100·0부터 다시 맞춘다. 하한까지 조여도 넘치면 두 줄로 둔다(overflow)."""
+    새 크기에서 100·0부터 다시 맞춘다 — 장평은 100(기본값)으로 되돌린 채 고정하고 자간만 조인다(R062 '26.11.16 정정).
+    자간 하한까지 조여도 넘치면 두 줄로 둔다(overflow)."""
     title_tbl = _title_box(header_root, section_roots)
     rows = title_tbl.findall(qn("hp", "tr")) if title_tbl is not None else []
     idx = _title_row_index(rows)
@@ -3311,11 +3316,13 @@ def curly(text):
 
 
 def fit_title(text, avail_pt, size_pt=None):
-    """제목 한 줄 맞춤 — (장평, 자간, 넘침). 리뷰 HTML도 같은 값으로 그린다."""
+    """제목 한 줄 맞춤 — (장평, 자간, 넘침). 리뷰 HTML도 같은 값으로 그린다.
+
+    본문과 같은 원칙(R062 '26.11.16 정정)으로 장평은 100 그대로, 자간만 0→-10 조인다. 그래도 넘치면 두 줄."""
     size = size_pt or TITLE_BOX_SIZE_PT
     chosen = fit_line(_weighted_len(text), avail_pt, size, 100, 0, max_lines=1, words=word_lens(text))
     if chosen is None:
-        return MIN_RATIO, MIN_SPACING, True
+        return 100, MIN_SPACING, True
     return chosen[0], chosen[1], False
 
 

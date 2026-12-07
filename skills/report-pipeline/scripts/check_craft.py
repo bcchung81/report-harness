@@ -4,7 +4,7 @@
 칸에 쓴 판단이 좋은지는 게이트에서 사용자가 본다. 여기서는 빠진 칸·빈 칸만 결정론으로 잡는다 —
 목적을 잊은 채 자료를 늘어놓거나, 착수 뒤에야 상황 전제가 드러나 논지를 버리는 일을 막으려는 것이다.
 
-    check_craft.py context {work_dir}   # 00_context.md의 `## 보고 설계`
+    check_craft.py context {work_dir}   # 00_context.md의 `## 보고 설계` (보고 대상 격은 값이 세 격 중 하나인지도)
     check_craft.py analysis {work_dir}  # 05_analysis.md의 4개 절 — 논지 후보·총괄표 후보·근거 공백·인용 재료 목록
     check_craft.py outline {work_dir}   # 10_outline.md의 `## 설계 점검` (절별 So What은 □ 절 수만큼)
 
@@ -17,7 +17,7 @@ import re
 import sys
 
 CONTEXT = ("00_context.md", "보고 설계",
-           ("보고 목적", "결재자·수신자", "결재자가 내릴 결정", "예상 결론", "상황 전제"))
+           ("보고 목적", "결재자·수신자", "보고 대상 격", "결재자가 내릴 결정", "예상 결론", "상황 전제"))
 OUTLINE = ("10_outline.md", "설계 점검",
            ("제목(결론)", "핵심 메시지", "근거 구조", "절별 So What", "구성요소", "상위 계획 대응"))
 PARTS = ("목적", "현황", "핵심 메시지", "대안", "결론", "향후계획")
@@ -61,6 +61,12 @@ def check(kind, work_dir):
     got = fields(body)
     missing = [f"{k} — 칸 없음" for k in need if k not in got]
     missing += [f"{k} — 비어 있음" for k in need if k in got and (not got[k] or PLACEHOLDER.match(got[k]))]
+    if kind == "context" and got.get("보고 대상 격") and not PLACEHOLDER.match(got["보고 대상 격"]):
+        # 값까지 본다 — 초안 감사(audit_style audience-tech-detail)와 기준표 열 선택이 이 칸에 걸린다(report-craft §1)
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+        from audit_style import audience_of, AUDIENCES
+        if not audience_of(got["보고 대상 격"]):
+            missing.append(f"보고 대상 격 — {' / '.join(AUDIENCES)} 중 하나로 적는다(받은 값: {got['보고 대상 격'][:20]})")
     if kind == "outline":
         sowhat = [l for l in got.get("절별 So What", "").splitlines() if l.lstrip("- ").startswith("□")]
         sections = [l for l in text.splitlines() if SECTION_HEAD.match(l)]

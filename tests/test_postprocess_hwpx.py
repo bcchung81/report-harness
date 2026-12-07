@@ -2545,12 +2545,15 @@ def test_row_fit_rewrites_stale_heights_from_final_widths():
 
 
 def test_title_24pt_fits_one_line():
-    """제목 24pt('26.9.24 사용자 확정) — 한 줄에 안 들면 장평·자간을 조이고, 하한으로도 넘치면 두 줄(overflow)."""
+    """제목 24pt('26.9.24 사용자 확정) — 한 줄에 안 들면 자간만 조이고(장평 100 고정 — R062 '26.11.16 정정),
+    자간 하한으로도 넘치면 두 줄(overflow)."""
     assert ph.TITLE_BOX_SIZE_PT == 24
     avail = ph.TITLE_TEXT_WIDTH_HU / 100
     assert ph.fit_title("짧은 제목 보고", avail) == (100, 0, False)
-    r, s, over = ph.fit_title("AI 도입 전후 효과 분석 체계 마련 방안 요약 보고", avail)
-    assert not over and (r, s) != (100, 0) and r >= ph.MIN_RATIO and s >= ph.MIN_SPACING
+    r, s, over = ph.fit_title("AI 도입 전후 효과 분석 체계 마련 방안 보고", avail)
+    assert not over and r == 100 and ph.MIN_SPACING <= s < 0
+    # 종전에는 장평을 90까지 줄여 한 줄에 넣던 제목 — 이제는 자간 하한으로도 넘쳐 두 줄(장평은 그대로 100)
+    assert ph.fit_title("AI 도입 전후 효과 분석 체계 마련 방안 요약 보고", avail) == (100, ph.MIN_SPACING, True)
     assert ph.fit_title("아주 긴 제목이 들어가서 한 줄에 절대로 들어가지 못하는 경우의 보고서 제목 예시", avail)[2] is True
 
 
@@ -2648,16 +2651,41 @@ def test_body_charpr_sums_characters_per_charpr():
 
 
 def test_line_fit_overflow_still_tightens_to_floor():
-    """하한으로도 2줄에 못 넣는 문단도 하한(장평 90·자간 -10)까지는 조인다 — 종전에는 손대지 않아 100/0 그대로
-    한글에서 3줄이 됐다('26.11.14 인도본 넘침 2건). 넘침 보고는 그대로 하고, 재실행은 무변경."""
+    """하한으로도 2줄에 못 넣는 문단도 자간 하한(-10)까지는 조인다 — 종전에는 손대지 않아 100/0 그대로
+    한글에서 3줄이 됐다('26.11.14 인도본 넘침 2건). 장평은 run마다 원래 값 그대로(R062 '26.11.16 정정 — 종전에는
+    90까지 줄였다). 넘침 보고는 그대로 하고, 재실행은 무변경."""
     header, sec = _line_fit_case(40)
     r = ph.apply_line_fit(header, [sec])
     assert r["overflow"] == 1 and r["fitted"] == 0
     runs = list(sec.iter(ph.qn("hp", "run")))[1:]
-    assert [ph._charpr_metrics(header, run.get("charPrIDRef"))[1:] for run in runs] == [(100, 0), (90, -10), (90, -10)]   # 부호 칸은 그대로
+    assert [ph._charpr_metrics(header, run.get("charPrIDRef"))[1:] for run in runs] == [(100, 0), (97, -10), (100, -10)]   # 부호 칸은 그대로
     before = [run.get("charPrIDRef") for run in sec.iter(ph.qn("hp", "run"))]
     ph.apply_line_fit(header, [sec])
     assert [run.get("charPrIDRef") for run in sec.iter(ph.qn("hp", "run"))] == before
+
+
+def test_line_fit_never_touches_ratio():
+    """줄 맞춤은 자간만 조인다 — 장평은 어떤 길이·어떤 run에서도 원래 값 그대로('26.11.16 사용자 지시 "장평 조절은
+    하지 말고 자간 조정만", R062 정정). 언어별로 장평이 다른 charPr도 hh:ratio 요소째 원본과 같아야 한다."""
+    for wl in range(10, 200, 7):
+        for ratio0 in (95, 100):
+            got = ph.fit_line(float(wl), 444.4, 15.0, ratio0, 0)
+            assert got is None or got[0] == ratio0
+            assert ph.fit_verdict(float(wl), 444.4, 15.0, ratio0, 0)["ratio"] == ratio0
+    assert not hasattr(ph, "MIN_RATIO"), "장평 하한 상수가 되살아났다 — 줄 맞춤에 장평을 쓰지 않는다"
+    def ratio_attrs(header, cid):
+        cp = next(c for c in header.iter(ph.qn("hh", "charPr")) if c.get("id") == cid)
+        return dict(cp.find(ph.qn("hh", "ratio")).attrib)
+
+    for n in (23, 40):                                  # 맞춤 성공·넘침 두 경로 모두
+        header, sec = _line_fit_case(n)
+        next(c for c in header.iter(ph.qn("hh", "charPr")) if c.get("id") == "3").find(
+            ph.qn("hh", "ratio")).set("latin", "90")    # 언어별로 다른 장평
+        runs = list(sec.iter(ph.qn("hp", "run")))[1:]   # 리드(charPr 2)·본문(charPr 3)
+        before = [ratio_attrs(header, run.get("charPrIDRef")) for run in runs]
+        ph.apply_line_fit(header, [sec])
+        assert [run.get("charPrIDRef") for run in runs] != ["2", "3"], "자간은 조여 charPr가 바뀌어야 한다"
+        assert [ratio_attrs(header, run.get("charPrIDRef")) for run in runs] == before
 
 
 def test_estimate_layout_counts_fit_paragraph_like_line_fit():

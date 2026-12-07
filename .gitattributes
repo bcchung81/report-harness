@@ -1,0 +1,3 @@
+# 핸드오프 동봉 파일은 바이트 그대로 받는다 — Windows(core.autocrlf=true)에서 CRLF로 바뀌면
+# sha256 대조가 어긋나고 exa의 shebang(#!/usr/bin/env python3)이 깨진다('26.12.7).
+docs/report-tools-handoff/files/** -text

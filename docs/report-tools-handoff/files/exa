@@ -1,0 +1,327 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""exa — Exa API 명령줄 도구(파이썬3 표준 라이브러리만 사용).
+
+키 읽는 순서: 환경변수 EXA_API_KEY → ~/workspace/secrets.env 의 EXA_API_KEY= 줄.
+키 값은 어떤 출력에도 쓰지 않는다.
+
+  exa search "질의" [-n 8] [--since YYYY-MM-DD] [--until YYYY-MM-DD]
+             [--domains a.com,b.go.kr] [--text 2500] [--json]
+  exa contents URL [URL ...] [--text 7000] [--json]
+  exa answer "질문" [--json]
+  exa find-similar URL [-n 8] [--text 2500] [--json]
+"""
+import argparse
+import json
+import os
+import re
+import socket
+import sys
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+API = "https://api.exa.ai"
+SECRETS_FILE = Path.home() / "workspace" / "secrets.env"
+TIMEOUT = 90
+UA = "exa-cli/1.0 (python-urllib)"
+
+_KEY = None  # 오류 메시지에서 가리기 위해 보관
+
+
+def _utf8_stdio():
+    for s in (sys.stdout, sys.stderr):
+        try:
+            s.reconfigure(encoding="utf-8")
+        except Exception:
+            pass
+
+
+def die(msg, code=3):
+    if _KEY:
+        msg = msg.replace(_KEY, "***")
+    print("exa: " + msg, file=sys.stderr)
+    sys.exit(code)
+
+
+def load_key():
+    v = os.environ.get("EXA_API_KEY", "").strip().strip("\"'").strip()
+    if v:
+        return v
+    if SECRETS_FILE.is_file():
+        try:
+            text = SECRETS_FILE.read_text(encoding="utf-8")
+        except OSError as e:
+            die("%s 를 읽지 못했다: %s" % (SECRETS_FILE, e.strerror), 1)
+        for line in text.splitlines():
+            m = re.match(r"^\s*(?:export\s+)?EXA_API_KEY\s*=\s*(.*)$", line)
+            if m:
+                v = m.group(1).strip().strip("\"'").strip()
+                if v:
+                    return v
+    die(
+        "EXA_API_KEY 가 없다.\n"
+        "  - %s 에 EXA_API_KEY=<키> 줄을 넣거나(권한 600 권장)\n"
+        "  - 환경변수 EXA_API_KEY 를 설정한다." % SECRETS_FILE,
+        1,
+    )
+
+
+def call(endpoint, body):
+    data = json.dumps(body, ensure_ascii=False).encode("utf-8")
+    req = urllib.request.Request(
+        API + endpoint,
+        data=data,
+        method="POST",
+        headers={
+            "x-api-key": _KEY,
+            "Content-Type": "application/json; charset=utf-8",
+            "Accept": "application/json",
+            "User-Agent": UA,
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
+            raw = r.read()
+    except urllib.error.HTTPError as e:
+        try:
+            detail = e.read().decode("utf-8", "replace")
+        except Exception:
+            detail = ""
+        try:
+            j = json.loads(detail)
+            detail = j.get("error") or j.get("message") or detail
+            if not isinstance(detail, str):
+                detail = json.dumps(detail, ensure_ascii=False)
+        except Exception:
+            pass
+        hint = {
+            401: " (키가 틀렸거나 만료됨)",
+            402: " (크레딧 부족)",
+            403: " (권한 없음)",
+            429: " (요청 한도 초과 — 잠시 뒤 다시)",
+        }.get(e.code, "")
+        die("Exa %s HTTP %d%s: %s" % (endpoint, e.code, hint, detail[:600].strip()))
+    except urllib.error.URLError as e:
+        die("네트워크 오류(%s): %s" % (endpoint, getattr(e, "reason", e)))
+    except socket.timeout:
+        die("시간 초과(%s, %d초)" % (endpoint, TIMEOUT))
+    except OSError as e:
+        die("연결 오류(%s): %s" % (endpoint, e))
+    try:
+        return json.loads(raw.decode("utf-8"))
+    except Exception:
+        die("응답을 JSON으로 읽지 못했다(%s): %s" % (endpoint, raw[:300]))
+
+
+def date_iso(name, v):
+    if v is None:
+        return None
+    if not re.match(r"^\d{4}-\d{2}-\d{2}$", v):
+        die("%s 는 YYYY-MM-DD 형식이어야 한다: %s" % (name, v), 2)
+    return v + "T00:00:00.000Z"
+
+
+def contents_opts(text_chars):
+    c = {"highlights": {"numSentences": 3, "highlightsPerUrl": 2}}
+    if text_chars and text_chars > 0:
+        c["text"] = {"maxCharacters": text_chars}
+    return c
+
+
+def short_date(d):
+    return (d or "")[:10] or "날짜 없음"
+
+
+def one_line(s):
+    return re.sub(r"\s+", " ", str(s or "")).strip()
+
+
+def print_cost(res):
+    c = res.get("costDollars")
+    if isinstance(c, dict) and "total" in c:
+        sys.stdout.flush()
+        print("비용 $%s" % c["total"], file=sys.stderr)
+
+
+def print_results(res, show_text):
+    results = res.get("results") or []
+    if not results:
+        print("결과 없음")
+    for i, r in enumerate(results, 1):
+        print("[%d] %s" % (i, one_line(r.get("title")) or "(제목 없음)"))
+        print("    %s | %s" % (short_date(r.get("publishedDate")), r.get("url", "")))
+        if r.get("author"):
+            print("    작성: %s" % one_line(r.get("author"))[:80])
+        for h in (r.get("highlights") or [])[:2]:
+            print("    > %s" % one_line(h)[:400])
+        t = r.get("text")
+        if t:
+            if show_text:
+                print("    --- 본문(%d자) ---" % len(t))
+                for line in str(t).splitlines():
+                    if line.strip():
+                        print("    " + line)
+            else:
+                print("    (본문 %d자 — --text N 을 주면 표시, 원문은 exa contents)" % len(t))
+        print()
+    print_cost(res)
+
+
+def cmd_search(a):
+    body = {
+        "query": " ".join(a.query),
+        "type": "auto",
+        "numResults": a.n,
+        "contents": contents_opts(a.text if a.text is not None else 2500),
+    }
+    s = date_iso("--since", a.since)
+    u = date_iso("--until", a.until)
+    if s:
+        body["startPublishedDate"] = s
+    if u:
+        body["endPublishedDate"] = u
+    if a.domains:
+        body["includeDomains"] = [d.strip() for d in a.domains.split(",") if d.strip()]
+    res = call("/search", body)
+    if a.json:
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+    else:
+        print_results(res, show_text=a.text is not None)
+
+
+def cmd_find_similar(a):
+    body = {
+        "url": a.url,
+        "numResults": a.n,
+        "excludeSourceDomain": True,
+        "contents": contents_opts(a.text if a.text is not None else 2500),
+    }
+    res = call("/findSimilar", body)
+    if a.json:
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+    else:
+        print_results(res, show_text=a.text is not None)
+
+
+def cmd_contents(a):
+    body = {"urls": a.urls, "text": {"maxCharacters": a.text}}
+    res = call("/contents", body)
+    failed = [s for s in (res.get("statuses") or []) if s.get("status") != "success"]
+    if a.json:
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+    else:
+        for r in res.get("results") or []:
+            t = str(r.get("text") or "")
+            print("# %s" % (one_line(r.get("title")) or "(제목 없음)"))
+            print("%s | %s | 본문 %d자" % (short_date(r.get("publishedDate")), r.get("url", ""), len(t)))
+            print()
+            print(t)
+            print()
+        for s in failed:
+            err = s.get("error") or {}
+            tag = err.get("tag") if isinstance(err, dict) else err
+            print("실패: %s (%s)" % (s.get("id"), tag or s.get("status")), file=sys.stderr)
+        print_cost(res)
+    if failed:
+        sys.exit(3)
+
+
+def cmd_answer(a):
+    res = call("/answer", {"query": " ".join(a.question), "text": False})
+    if a.json:
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+        return
+    ans = res.get("answer")
+    if not isinstance(ans, str):
+        ans = json.dumps(ans, ensure_ascii=False, indent=2)
+    print(ans.strip())
+    cites = res.get("citations") or []
+    if cites:
+        print("\n출처:")
+        for i, c in enumerate(cites, 1):
+            print("[%d] %s" % (i, one_line(c.get("title")) or "(제목 없음)"))
+            print("    %s | %s" % (short_date(c.get("publishedDate")), c.get("url", "")))
+    print_cost(res)
+
+
+def positive(v):
+    try:
+        n = int(v)
+    except ValueError:
+        raise argparse.ArgumentTypeError("정수여야 한다: %s" % v)
+    if n < 0:
+        raise argparse.ArgumentTypeError("0 이상이어야 한다: %s" % v)
+    return n
+
+
+def build_parser():
+    p = argparse.ArgumentParser(
+        prog="exa",
+        description="Exa 웹 검색 API 명령줄 도구. 키: 환경변수 EXA_API_KEY → %s" % SECRETS_FILE,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=(
+            "예시:\n"
+            '  exa search "공공부문 AI 도입 가이드" -n 5 --since 2026-01-01\n'
+            '  exa search "AI 기본법 시행령" --domains korea.kr,msit.go.kr --json > out.json\n'
+            "  exa contents https://example.com/a https://example.com/b --text 3000\n"
+            '  exa answer "2026년 한국 AI 기본법 시행일은?"\n'
+            "  exa find-similar https://example.com/report -n 5\n"
+            "\n종료 코드: 0 성공 · 1 키 없음 · 2 사용법 오류 · 3 API/네트워크 오류(또는 contents 일부 실패)"
+        ),
+    )
+    sub = p.add_subparsers(dest="cmd", metavar="명령")
+
+    s = sub.add_parser("search", help="웹 검색(제목·날짜·URL·하이라이트)")
+    s.add_argument("query", nargs="+", help="검색 질의(따옴표로 묶기 권장)")
+    s.add_argument("-n", type=positive, default=8, help="결과 수(기본 8)")
+    s.add_argument("--since", metavar="YYYY-MM-DD", help="이 날짜 이후 발행")
+    s.add_argument("--until", metavar="YYYY-MM-DD", help="이 날짜 이전 발행")
+    s.add_argument("--domains", metavar="a.com,b.go.kr", help="이 도메인만(쉼표 구분)")
+    s.add_argument("--text", type=positive, metavar="N",
+                   help="본문 최대 글자 수(기본 2500 요청). 주면 본문도 출력")
+    s.add_argument("--json", action="store_true", help="원본 JSON 출력")
+    s.set_defaults(func=cmd_search)
+
+    c = sub.add_parser("contents", help="URL 본문 가져오기(원문 확인용)")
+    c.add_argument("urls", nargs="+", metavar="URL")
+    c.add_argument("--text", type=positive, default=7000, metavar="N", help="본문 최대 글자 수(기본 7000)")
+    c.add_argument("--json", action="store_true", help="원본 JSON 출력")
+    c.set_defaults(func=cmd_contents)
+
+    q = sub.add_parser("answer", help="질문에 답 + 출처 URL(Exa /answer)")
+    q.add_argument("question", nargs="+")
+    q.add_argument("--json", action="store_true", help="원본 JSON 출력")
+    q.set_defaults(func=cmd_answer)
+
+    f = sub.add_parser("find-similar", help="비슷한 페이지 찾기(Exa /findSimilar)")
+    f.add_argument("url", metavar="URL")
+    f.add_argument("-n", type=positive, default=8, help="결과 수(기본 8)")
+    f.add_argument("--text", type=positive, metavar="N", help="본문 최대 글자 수(기본 2500 요청). 주면 본문도 출력")
+    f.add_argument("--json", action="store_true", help="원본 JSON 출력")
+    f.set_defaults(func=cmd_find_similar)
+    return p
+
+
+def main():
+    global _KEY
+    _utf8_stdio()
+    p = build_parser()
+    a = p.parse_args()
+    if not getattr(a, "func", None):
+        p.print_help()
+        sys.exit(2)
+    _KEY = load_key()
+    try:
+        a.func(a)
+    except KeyboardInterrupt:
+        sys.exit(130)
+    except BrokenPipeError:
+        try:
+            sys.stdout.close()
+        except Exception:
+            pass
+
+
+if __name__ == "__main__":
+    main()

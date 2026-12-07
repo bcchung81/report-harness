@@ -167,7 +167,9 @@ report-research가 책임진다 — 여기서는 위임 여부만 판단한다.
    예: "계획"→계획·방안형, "동향"→단신 요약보고 기본값). **`(권장)`은 사용자 요청의 동사에서 정한다** —
    "비교해줘·조사해줘"면 검토·조사형, "계획 세워줘"면 계획·방안형. 부가 요구(예: 구매)에 끌려 유형을 바꾸면
    초안·hwpx까지 만든 뒤 방향을 돌리게 된다('26.7.28 — 비교 분석 요청을 계획서로 유도).
-2. **수신자 격·분량**: 원장 보고/부서 보고 등 × 1~3p/다p.
+2. **보고 대상 격·분량**: 기관장(원장) / 본부장·부서장 / 실무자 × 1~3p/다p. 고른 격은 `references/report-craft.md`
+   §1 **보고 대상별 서술 기준표**의 열로 아웃라인·초안 전체(첫 ㅇ·용어·기술 세부·책임 주체·표 vs 서술)에 적용한다 —
+   분량 `(권장)`도 그 표의 기본값에서 정한다. 대상이 여럿이면 최종 결재자(높은 격)의 열.
 3. **산출물 요구 — 이 보고서가 반드시 뱉어야 하는 것** (R071, 가장 중요):
    선택지 예 — ① 판단·결정(무엇을 할지 정한다) ② **수치·산출식**(어떻게 재는지 식과 값이 나온다)
    ③ 절차·기준(누가 언제 무엇을 한다) ④ 현황·동향(무엇이 벌어지는지 안다).
@@ -204,8 +206,9 @@ report-research가 책임진다 — 여기서는 위임 여부만 판단한다.
 내부 상위 계획 문서. 착수 뒤 드러나면 논지를 통째로 버린다('26.8.5 발주 완료가 게이트②에서, 유관부서 쟁점 6건이 인도 뒤에,
 '26.9.15 경영평가 관리계획이 조사 3단위 뒤에 드러남). 4문항 상한은 답이 명확한 문항을 건너뛰어 지킨다.
 
-답변을 `00_context.md`에 append하고, 이어서 **`## 보고 설계` 블록**(보고 목적·결재자·수신자·결재자가 내릴 결정·예상 결론·
-상황 전제 — `references/report-craft.md` §1)을 한 번 덧붙인 뒤 칸 검사를 돌린다(R094):
+답변을 `00_context.md`에 append하고, 이어서 **`## 보고 설계` 블록**(보고 목적·결재자·수신자·보고 대상 격·결재자가 내릴 결정·
+예상 결론·상황 전제 — `references/report-craft.md` §1)을 한 번 덧붙인 뒤 칸 검사를 돌린다(R094). `보고 대상 격` 칸 값은
+`기관장`·`본부장·부서장`·`실무자` 중 하나다 — 칸 검사가 값을 확인하고, 초안 감사(`audit_style.py`)가 이 칸을 읽는다:
 
 ```
 python3 "$SKILL_DIR/scripts/check_craft.py" context {work_dir}
@@ -293,7 +296,10 @@ exit 1이면 `violations`를 수정 후 재실행한다(린트와 같은 shift-l
 한자어 투, 용어별 1건)·`abbr-unexplained`(풀이 없는 로마자 약어)·`clause-chain`(한 문장 이음 3개 이상)·
 `noun-chain`(명사 5개 이상 나열)·`history-narration`(경위 표지어)·`lead-not-conclusion`(절 첫 ㅇ가 배경으로 시작).
 도식 카드 문장도 같다(R093) — `도해:`가 가리키는 명세의 `diagram-formula`(등호·산식 기호)·`diagram-fragment`(숫자로
-끝나는 나열)는 명세를 서술형 문장으로 고친다. 외부 자료를 가리키는 ※ 줄에 `※ 자료:` 출처 줄이 없으면 `source-line-missing`(R092)이다. 기술 사양이 꼭 필요하면 붙임으로 옮긴다(R079 — 붙임은 검사하지 않는다). 고친 뒤 **되말하기 점검**을 1회 한다:
+끝나는 나열)는 명세를 서술형 문장으로 고친다. 외부 자료를 가리키는 ※ 줄에 `※ 자료:` 출처 줄이 없으면 `source-line-missing`(R092)이다. 기술 사양이 꼭 필요하면 붙임으로 옮긴다(R079 — 붙임은 검사하지 않는다).
+`audience-tech-detail`은 `00_context.md`의 `보고 대상 격`이 기관장·본부장·부서장일 때 본문의 파일 경로·메일 주소·URL·cron(기관장은
+버전 번호 `v1.2` 꼴까지)을 짚는다 — 붙임으로 옮기거나 지운다(report-craft §1 기준표). 칸이 없으면 이 검사는 건너뛴다. `00_context.md`
+없이 초안만 감사할 때는 `--audience 기관장`처럼 격을 직접 준다. 고친 뒤 **되말하기 점검**을 1회 한다:
 
 ```
 python3 "$SKILL_DIR/scripts/audit_style.py" {work_dir}/20_draft.md --skeleton
@@ -642,7 +648,7 @@ AskUserQuestion 선택지(브라우저를 쓸 수 없거나 plannotator가 `dism
 - `references/report-craft.md` — 보고서 설계 지침(무엇을 어떤 순서로 세우나 — 목적·결론·근거 구조). 게이트⓪ 끝(§1 보고 설계)·
   아웃라인(§2 설계 점검)·초안 자가감사(§3 점검표)에 읽는다. 문장 규칙과 부딪히면 style-guide가 이긴다. 따로 부르는 입구는
   `report-writing` 스킬.
-- `scripts/check_craft.py {context|analysis|outline} <work_dir>` — 설계 칸 검사(R094). 칸·절의 존재만 본다. exit 0/1(빠진 칸)/2.
+- `scripts/check_craft.py {context|analysis|outline} <work_dir>` — 설계 칸 검사(R094). 칸·절의 존재만 본다(`보고 대상 격`은 값이 세 격 중 하나인지도). exit 0/1(빠진 칸)/2.
 - `scripts/sync_rules.py [--apply] [--state …] [--seed …]` — 시드에만 있는 규칙을 운영 규칙에 덧붙이고, 손대지 않은
   옛 시드 줄(계보)은 새 줄로 바꾸거나 지우며, 대체·정정 표기·통합 마커·경위 로그를 맞춘다. 번호만 같은 설치자
   규칙(collision)·설치자가 고친 줄(changed)은 보고만 한다(§0-4).
@@ -662,7 +668,8 @@ AskUserQuestion 선택지(브라우저를 쓸 수 없거나 plannotator가 `dism
   누락(`sender-line-missing`)과 쉬운 말·두괄식 6종(R091 — `plain-word`·`abbr-unexplained`·`clause-chain`·
   `noun-chain`·`history-narration`·`lead-not-conclusion`, 용어표는 style-guide §11)과 도식 카드 문장 2종(R093 —
   `diagram-formula`·`diagram-fragment`, `도해:`가 가리키는 `figures/` 명세)과 외부 인용 출처 줄 누락(R092 — `source-line-missing`,
-  `※ 자료:` 줄은 약어·종결 검사에서 뺀다)을 `warnings`로 낸다.
+  `※ 자료:` 줄은 약어·종결 검사에서 뺀다)과 보고 대상별 기술 세부(`audience-tech-detail` — 같은 폴더 `00_context.md`의
+  `보고 대상 격`, 없으면 생략·`--audience`로 직접 지정, report-craft §1)를 `warnings`로 낸다.
   `--skeleton`은 감사 없이 □ 제목·절 첫 ㅇ 뼈대만 낸다(되말하기 점검). exit 0(통과·경고만)/1(위반)/2(인자·파일 오류).
 - `scripts/prep_report_md.py <src> -o <out>` — 변환 전 정규화. exit 0(성공)/2(모호한 입력
   거부).

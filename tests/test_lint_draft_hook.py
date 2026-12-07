@@ -106,7 +106,10 @@ def test_hook_is_registered_for_file_edits():
 
 def test_odd_payloads_never_fail_the_hook(tmp_path):
     """예상 밖 페이로드(명령 배열·문자열 tool_input·dict 아닌 JSON)에도 exit 0 — 안전망이 오류를 만들지 않는다('26.11.10)."""
-    env = {"PATH": "/usr/bin:/bin", "CLAUDE_PLUGIN_ROOT": str(ROOT), "TMPDIR": str(tmp_path)}
+    # 설정은 없는 파일로 — 개발자 PC의 실제 설정(reports_dir)을 읽으면 10분 안에 고친 실보고서 초안의 위반으로 block이 나
+    # 머신·시각에 따라 결과가 갈렸다('26.11.16 — 다른 세션이 고치던 원장 보고 초안을 집어 실패)
+    env = {"PATH": "/usr/bin:/bin", "CLAUDE_PLUGIN_ROOT": str(ROOT), "TMPDIR": str(tmp_path),
+           "REPORT_HARNESS_CONFIG": str(tmp_path / "no-config.json")}
     for payload in ({"tool_name": "Bash", "tool_input": {"command": ["/bin/zsh", "-lc", "echo hi"]}},
                     {"tool_name": "Write", "tool_input": "x", "tool_response": ["y"]},
                     {"tool_name": "Bash", "tool_input": {"command": "cat 20_draft.md"}, "cwd": 3},

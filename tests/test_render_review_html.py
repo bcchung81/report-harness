@@ -125,16 +125,20 @@ def test_marker_renders_diagram_and_image(tmp_path):
 
 
 def test_line_fit_matches_postprocess():
-    """계층 문단은 한글 산출물과 같은 장평·자간으로 그린다 — 후처리 fit_line과 같은 값(R062)."""
+    """계층 문단은 한글 산출물과 같은 장평·자간으로 그린다 — 후처리 fit_line과 같은 값(R062).
+    장평은 문단 종류의 기본값(ㅇ 95·그 밖 100) 그대로, 줄 맞춤은 자간만 조인다('26.11.16 정정)."""
     short = rr.fit_style("yo", "짧은 문장")
     assert "transform:scaleX(0.95)" in short[0] and "letter-spacing:-0.08em" in short[0] and short[1] is False
     assert "letter-spacing:-0.08em" in rr.fit_style("yo", ("가 " * 44).strip())[0]   # 2줄 — 그대로
-    style, over, _ = rr.fit_style("yo", ("가 " * 45).strip())   # 3줄(어절 단위·여유 3%) — 자간부터 조인다
+    style, over, _ = rr.fit_style("yo", ("가 " * 45).strip())   # 3줄(어절 단위·여유 3%) — 자간을 조인다
     assert over is False and "letter-spacing:-0.1em" in style and "scaleX(0.95)" in style
-    style, over, _ = rr.fit_style("yo", ("가나 " * 28 + "가").strip())   # 자간 하한으로도 3줄 — 장평까지(95 → 91)
-    assert over is False and "letter-spacing:-0.1em" in style and "scaleX(0.91)" in style
+    # 자간 하한으로도 3줄 — 종전에는 장평까지(95 → 91) 줄여 넣었으나 이제는 장평 95 그대로 넘침
+    style, over, _ = rr.fit_style("yo", ("가나 " * 28 + "가").strip())
+    assert over is True and "letter-spacing:-0.1em" in style and "scaleX(0.95)" in style
     # □·-·※는 kordoc이 100/0으로 둔다 — 같은 값에서 출발해야 한글과 줄 수가 같다('26.9.24 시험 변환)
     assert "letter-spacing:0em" in rr.fit_style("dash", "짧은 문장")[0] and "scaleX(1)" in rr.fit_style("cham", "짧음")[0]
+    for n in range(1, 120):                                     # 어떤 길이든 장평은 기본값 그대로
+        assert "scaleX(1)" in rr.fit_style("dash", "가" * n)[0] and "scaleX(0.95)" in rr.fit_style("yo", "가" * n)[0]
     style, over, _ = rr.fit_style("yo", ("가 " * 49).strip())   # 하한까지 조여도 3줄 — 넘침 표시
     assert over is True
     doc, _ = rr.render(DRAFT.replace("과제 18건을", "과제 18건을 " + "가" * 110))
@@ -173,10 +177,12 @@ def test_quotes_become_curly_like_kordoc():
 
 
 def test_title_box_draws_24pt_one_line_fit():
-    """리뷰 제목도 후처리 fit_title과 같은 장평·자간으로 한 줄에 그린다."""
-    doc, _ = rr.render("AI 도입 전후 효과 분석 체계 마련 방안 요약 보고\n\n□ 개 요\n")
-    r, sp, over = ph.fit_title("AI 도입 전후 효과 분석 체계 마련 방안 요약 보고", ph.TITLE_TEXT_WIDTH_HU / 100)
-    assert f"transform:scaleX({r / 100:g})" in doc and "white-space:nowrap" in doc and "font-size:24pt" in doc
+    """리뷰 제목도 후처리 fit_title과 같은 장평·자간으로 한 줄에 그린다(장평 100 고정·자간만 — R062 '26.11.16)."""
+    doc, _ = rr.render("AI 도입 전후 효과 분석 체계 마련 방안 보고\n\n□ 개 요\n")
+    r, sp, over = ph.fit_title("AI 도입 전후 효과 분석 체계 마련 방안 보고", ph.TITLE_TEXT_WIDTH_HU / 100)
+    assert not over and r == 100 and sp < 0
+    assert (f"letter-spacing:{sp / 100:g}em;transform:scaleX(1)" in doc and "white-space:nowrap" in doc
+            and "font-size:24pt" in doc)
 
 
 def test_header_banner_matches_hwpx_header():
@@ -191,6 +197,8 @@ def test_header_banner_matches_hwpx_header():
 
 # '26.9.25 하네스 실전 점검 3회차(가상 자료)의 실제 kordoc 변환 초안 — 후처리 estimate_layout이 인도본에서
 # 698pt·1쪽·문단 21줄·표 행 9개로 보고했다. 초안 쪽 추정은 같은 식이라 같은 값이어야 한다.
+# '26.11.16 R062 정정(장평 고정·자간만)으로 첫 ㅇ(85자 — 종전 장평 90까지 줄여 2줄)이 자간 -10으로도 3줄이 되어
+# 722pt·2쪽·문단 22줄로 바뀌었다(같은 초안을 지금 후처리에 넣으면 후처리도 같은 값을 낸다).
 REAL_CONVERTED = """AI 초안 도우미 시범운영 결과와 확대 조건 보고
 
 < '26. 9. 25.(금), OO본부 OO팀 >
@@ -230,7 +238,8 @@ REAL_CONVERTED = """AI 초안 도우미 시범운영 결과와 확대 조건 보
 def test_draft_estimate_matches_postprocess_on_a_real_conversion():
     """리뷰 서버 없이도 게이트② 전에 예상 쪽수를 본다 — 변환 뒤 후처리가 보고하는 값과 같은 식(실측 짝 대조)."""
     e = rr.estimate_layout(rr.parse(REAL_CONVERTED))
-    assert (e["est_pt"], e["est_pages"], e["paragraph_lines"], e["table_rows"]) == (698, 1, 21, 9)
+    assert (e["est_pt"], e["est_pages"], e["paragraph_lines"], e["table_rows"]) == (722, 2, 22, 9)
+    assert e["over_two_lines"] == 1                       # 첫 ㅇ — 장평을 줄이지 않으므로 문구를 줄여야 한다
 
 
 def test_draft_estimate_tracks_postprocess_on_generated_hwpx(tmp_path):
@@ -255,7 +264,7 @@ def test_render_cli_reports_estimated_pages(tmp_path, capsys):
     d.write_text(REAL_CONVERTED, encoding="utf-8")
     assert rr.main([str(d), "-o", str(tmp_path / "r.html")]) == 0
     out = json.loads(capsys.readouterr().out)
-    assert out["est_pages"] == 1 and out["pages_by_part"] == [1]
+    assert out["est_pages"] == 2 and out["pages_by_part"] == [2]     # 위 실변환 짝 대조와 같은 값('26.11.16 R062 정정 뒤)
 
 
 def test_lint_review_and_postprocess_share_one_line_verdict():

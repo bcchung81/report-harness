@@ -383,8 +383,12 @@ def test_title_that_wraps_to_two_lines_is_warned():
     body = "\n< '26. 9. 25.(금), 경영기획본부 AI디지털심화팀 >\n\n□ 개 요\n\nㅇ **(요지)** 검수 시간을 포함해도 건당 45분 절감을 확인\n"
     _, w = audit_text("작성 시간 단축 효과를 확인한 AI 문서 초안 도우미 시범운영 결과 보고" + body)
     assert "title-two-lines" in rules(w)
-    _, w = audit_text("시간을 줄인 AI 초안 도우미 시범운영 결과 보고" + body)
+    # 자간만 조여(-5) 한 줄에 드는 제목 — 장평은 100 고정('26.11.16 R062 정정: 종전 예시 '… 결과 보고' 27자는
+    # 장평 90까지 줄여야 한 줄이라 이제는 두 줄로 경고된다)
+    _, w = audit_text("시간을 줄인 AI 초안 도우미 시범운영 결과" + body)
     assert "title-two-lines" not in rules(w)
+    _, w = audit_text("시간을 줄인 AI 초안 도우미 시범운영 결과 보고" + body)
+    assert "title-two-lines" in rules(w)
 
 
 def test_result_report_flow_is_not_an_order_inversion():
@@ -402,3 +406,62 @@ def test_title_check_measures_curly_quotes_like_the_delivered_hwpx():
     body = "\n< '26. 9. 25.(금), 경영기획본부 AI디지털심화팀 >\n\n□ 개 요\n\nㅇ **(요지)** 검수 시간을 포함해도 건당 45분 절감을 확인\n"
     _, w = audit_text("'26년 'AI 비서' 시범운영 결과와 확대 방안 보고" + body)
     assert "title-two-lines" in rules(w)
+
+
+# ── 보고 대상별 기술 세부 (report-craft §1 보고 대상별 서술 기준 — R079 '26.11.16 정정) ─────────────────
+TECH = (BASE + "ㅇ **(수집 결과)** 결과는 /workspace/ai-safety-kca/ax2 폴더에 두고 news-bot@kca.kr로 공유\n\n"
+        "ㅇ **(운영 일정)** 매일 0 7 * * * 일정으로 Hermes v0.4.2가 수집(https://example.go.kr/feed)\n\n"
+        "ㅇ **(비용)** 사용료 월 180만 원(11천원/월), '26.11.16 확정, TCP/IP 연동 24/7 운영\n\n"
+        "| 붙 임 | | 운영 상세 |\n\nㅇ **(설정)** /etc/hermes/config.yaml, cron 0 7 * * *, v0.4.2\n")
+
+
+def _aud(text, audience):
+    import audit_style as au
+    return au.audit_audience(text, audience)
+
+
+def test_audience_tech_detail_for_head_of_agency():
+    """기관장 보고 본문의 경로·메일·URL·cron·버전을 짚는다 — 원장 보고('26.11.13~16) 사용자 지적: 경로·버전·cron 같은
+    기술 세부 제외. 금액 단위 '천원/월'·날짜 '26.11.16'·'TCP/IP'·'24/7'은 걸리지 않고 붙임은 보지 않는다."""
+    w = _aud(TECH, "기관장")
+    assert [x["line"] for x in w] == [6, 8] and {x["rule"] for x in w} == {"audience-tech-detail"}
+    assert all(k in w[0]["text"] for k in ("파일 경로", "메일 주소")) and "기관장 보고" in w[0]["text"]
+    assert all(k in w[1]["text"] for k in ("URL", "cron", "버전 번호"))
+
+
+def test_audience_tech_detail_is_graded_by_rank():
+    """본부장·부서장은 핵심 사양으로 남길 수 있는 버전 번호를 빼고 경로·메일·URL·cron만, 실무자·격 미상은 검사하지 않는다."""
+    w = _aud(TECH, "본부장·부서장")
+    assert [x["line"] for x in w] == [6, 8] and "버전 번호" not in w[1]["text"] and "cron" in w[1]["text"]
+    assert _aud(TECH, "실무자") == [] and _aud(TECH, None) == []
+    assert _aud(BASE + "ㅇ **(현황)** Hermes v0.4 설치 완료\n", "본부장·부서장") == []
+    assert _aud(BASE + "```text\n/workspace/a/b 원문 인용\n```\n", "기관장") == []      # 원문 인용 블록은 원문 그대로
+
+
+def test_audience_is_read_from_context_and_overridable(tmp_path):
+    """격은 같은 폴더 00_context.md의 '보고 대상 격'(정정 줄이 있으면 마지막 값)에서 읽고, 칸이 없으면 검사를 건너뛴다.
+    --audience로 직접 줄 수 있고 모르는 값이면 exit 2."""
+    import json, subprocess
+    import audit_style as au
+    md = tmp_path / "20_draft.md"
+    md.write_text(TECH, encoding="utf-8")
+    script = Path(__file__).resolve().parents[1] / "skills/report-pipeline/scripts/audit_style.py"
+    run = lambda *a: subprocess.run([sys.executable, str(script), str(md), *a], capture_output=True, text=True)
+    tech = lambda r: [x for x in json.loads(r.stdout)["warnings"] if x["rule"] == "audience-tech-detail"]
+    assert au.read_audience(md) is None and tech(run()) == []                     # 00_context.md 없음 — 생략
+    ctx = tmp_path / "00_context.md"
+    ctx.write_text("## 보고 설계\n- 결재자·수신자: 기관장(원장)\n- 보고 대상 격: 실무자\n", encoding="utf-8")
+    assert au.read_audience(md) == "실무자" and tech(run()) == []
+    ctx.write_text(ctx.read_text(encoding="utf-8") + "\n## 정정('26.11.16)\n- 보고 대상 격: 기관장\n", encoding="utf-8")
+    assert au.read_audience(md) == "기관장" and len(tech(run())) == 2
+    assert len(tech(run("--audience", "본부장·부서장"))) == 2 and tech(run("--audience", "실무자")) == []
+    assert run("--audience", "위원장").returncode == 2 and run("--audience").returncode == 2
+
+
+def test_audience_of_normalizes_rank_values():
+    """칸 값 정규화 — 여럿이면 높은 격(최종 결재자), '원장'은 기관장이되 '위원장·부원장'은 아니다, 자리표시자는 값이 아니다."""
+    import audit_style as au
+    cases = {"기관장": "기관장", "기관장(원장)": "기관장", "본부장 경유 원장": "기관장", "부서장": "본부장·부서장",
+             "본부장·부서장": "본부장·부서장", "실무 담당자": "실무자", "위원장": None, "부원장": None,
+             "{기관장|본부장·부서장|실무자}": None, "": None}
+    assert {k: au.audience_of(k) for k in cases} == cases
